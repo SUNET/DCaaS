@@ -26,6 +26,11 @@ dev = [
     "httpx>=0.28,<1",
     "ruff>=0.9,<1",
 ]
+[dependency-groups]
+dev = [
+    "dcaas-onboarding",
+    "dcaas-onboarding[dev]",
+]
 
 [build-system]
 requires = ["setuptools>=68"]
