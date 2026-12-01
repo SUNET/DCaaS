@@ -31,7 +31,7 @@ const state = {
   deviceType: "",
   deviceRole: "",
   bmcPrefix: "",
-  tenant: "",
+  tenant: localStorage.getItem("last_tenant") || "",
 };
 
 const cache = {
@@ -258,9 +258,10 @@ const positionInput = $("#position-input");
 const deviceTypeChips = $("#device-type-chips");
 const deviceRoleChips = $("#device-role-chips");
 const prefixSelect = $("#prefix-select");
-const tenantSelect = $("#tenant-select");
+const tenantChips = $("#tenant-chips");
 
 rackChips.dataset.emptyLabel = "Pick a location first";
+tenantChips.dataset.emptyLabel = "Loading tenants…";
 siteChips.dataset.emptyLabel = "Loading datacenters…";
 deviceTypeChips.dataset.emptyLabel = "Loading…";
 deviceRoleChips.dataset.emptyLabel = "Loading…";
@@ -280,7 +281,7 @@ function updateLocationNextButton() {
 
 async function loadSites() {
   try {
-    cache.sites = await getSites();
+    cache.sites = await getSites(state.tenant);
     renderSiteChips();
     if (remembered.site && cache.sites.some((s) => s.slug === remembered.site)) {
       await pickSite(remembered.site, { silent: true });
@@ -320,7 +321,7 @@ async function pickSite(slug, opts = {}) {
 
 async function loadLocations(site, opts = {}) {
   try {
-    const locations = await getLocations(site);
+    const locations = await getLocations(site, state.tenant);
     cache.locations = locations;
     locationSelect.innerHTML = '<option value="">Select location...</option>';
     for (const l of locations) {
@@ -353,7 +354,7 @@ async function pickLocation(slug, opts = {}) {
 
 async function loadRacks(location, opts = {}) {
   try {
-    cache.racks = await getRacks(location);
+    cache.racks = await getRacks(location, state.tenant);
     rackChips.dataset.emptyLabel = cache.racks.length ? "" : "No racks in this location";
     renderRackChips();
     if (opts.silent && remembered.rack &&
@@ -439,7 +440,7 @@ async function loadDeviceRolesChips() {
 
 async function loadPrefixes() {
   try {
-    const prefixes = await getPrefixes();
+    const prefixes = await getPrefixes(state.tenant);
     prefixSelect.innerHTML = '<option value="">Select BMC prefix...</option>';
     for (const p of prefixes) {
       const opt = document.createElement("option");
@@ -455,31 +456,59 @@ async function loadPrefixes() {
 async function loadTenants() {
   try {
     cache.tenants = await getTenants();
-    tenantSelect.innerHTML = '<option value="">Select tenant...</option>';
-    for (const t of cache.tenants) {
-      const opt = document.createElement("option");
-      opt.value = t.slug;
-      opt.textContent = t.name;
-      tenantSelect.appendChild(opt);
-    }
-    if (remembered.tenant && cache.tenants.some((t) => t.slug === remembered.tenant)) {
-      tenantSelect.value = remembered.tenant;
-      state.tenant = remembered.tenant;
+    renderTenantChips();
+    const preferred = state.tenant || remembered.tenant;
+    if (preferred && cache.tenants.some((t) => t.slug === preferred)) {
+      await pickTenant(preferred, { silent: true });
+    } else if (cache.tenants.length === 1) {
+      globalTenantSelect.value = cache.tenants[0].slug;
+      state.tenant = cache.tenants[0].slug;
     }
   } catch (err) {
     console.error("Failed to load tenants:", err);
+    tenantChips.innerHTML = `<span class="chip-empty">Failed to load tenants</span>`;
   }
 }
+function renderTenantChips() {
+  renderChips(tenantChips, cache.tenants, {
+    selected: state.tenant,
+    keyFor: (t) => t.slug,
+    labelFor: (t) => t.name,
+    onPick: (slug) => pickTenant(slug),
+  });
+}
+
+async function pickTenant(slug, opts = {}) {
+  state.tenant = slug;
+  if (!opts.silent) {
+    state.site = "";
+    state.location = "";
+    state.rack = "";
+    state.position = null;
+    state.bmcPrefix = "";
+    locationSelect.innerHTML = '<option value="">Select location...</option>';
+    locationSelect.disabled = true;
+    rackChips.dataset.emptyLabel = "Pick a location first";
+    renderRackChips();
+    if (positionInput) positionInput.value = "";
+  }
+  localStorage.setItem("last_tenant", slug);
+  remembered.tenant = slug;
+  renderTenantChips();
+  updateLocationStrip();
+  await Promise.all([loadSites(), loadPrefixes()]);
+  updateLocationNextButton();
+}
+
 
 async function ensureLocationLoaded() {
   if (locationDataLoaded) return;
   locationDataLoaded = true;
+  await loadTenants();
   await Promise.all([
-    loadSites(),
+    loadTenants(),
     loadDeviceTypesChips(),
     loadDeviceRolesChips(),
-    loadPrefixes(),
-    loadTenants(),
   ]);
   updateLocationNextButton();
 }
@@ -500,14 +529,6 @@ prefixSelect.addEventListener("change", () => {
   updateLocationNextButton();
 });
 
-tenantSelect.addEventListener("change", () => {
-  state.tenant = tenantSelect.value;
-  if (state.tenant) {
-    localStorage.setItem("last_tenant", state.tenant);
-    remembered.tenant = state.tenant;
-  }
-  updateLocationNextButton();
-});
 
 // ── Step 3: Review & Submit ────────────────────────────────────────────
 function buildReview() {
@@ -624,7 +645,7 @@ async function submitRegistration() {
 
 // ── Server list ────────────────────────────────────────────────────────
 let allServers = [];
-
+const filterTenant = $("#filter-tenant");
 const filterSite = $("#filter-site");
 const filterLocation = $("#filter-location");
 const filterDeviceType = $("#filter-device-type");
@@ -632,11 +653,14 @@ const filterDeviceRole = $("#filter-device-role");
 
 function populateFilterOptions() {
   const uniq = (key) => [...new Set(allServers.map((s) => s[key]).filter(Boolean))].sort();
+  const tenants = uniq("tenant");
   const sites = uniq("site");
   const locations = uniq("location");
   const types = uniq("device_type");
   const roles = uniq("device_role");
-
+  filterTenant.innerHTML =
+    '<option value="">All tenants</option>' +
+    tenants.map((v) => `<option value="${v}">${v}</option>`).join("");
   filterSite.innerHTML =
     '<option value="">All datacenters</option>' +
     sites.map((v) => `<option value="${v}">${v}</option>`).join("");
@@ -661,6 +685,7 @@ function populateFilterOptions() {
 function renderServerList() {
   const container = $("#server-list");
   const countEl = $("#server-count");
+  const tnf = filterTenant.value;
   const sf = filterSite.value;
   const lf = filterLocation.value;
   const tf = filterDeviceType.value;
@@ -668,6 +693,7 @@ function renderServerList() {
 
   const filtered = allServers.filter(
     (s) =>
+      (!tnf || s.tenant === tnf) &&
       (!sf || s.site === sf) &&
       (!lf || s.location === lf) &&
       (!tf || s.device_type === tf) &&
@@ -696,7 +722,7 @@ function renderServerList() {
     })
     .join("");
 }
-
+filterTenant.addEventListener("change", renderServerList);
 filterSite.addEventListener("change", renderServerList);
 filterLocation.addEventListener("change", renderServerList);
 filterDeviceType.addEventListener("change", renderServerList);
@@ -916,7 +942,11 @@ importSubmitBtn.addEventListener("click", () => {
   importProgressFill.style.background = "";
   importProgressText.textContent = `Importing ${importData.length} servers…`;
 
-  importViaWebSocket(importData);
+  const payload = importData.map((item) => ({
+    ...item,
+    tenant: item.tenant || state.tenant || undefined,
+  }));
+  importViaWebSocket(payload);
 });
 
 // ── Navigation wiring ──────────────────────────────────────────────────

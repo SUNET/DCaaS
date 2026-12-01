@@ -26,6 +26,21 @@ logger = logging.getLogger(__name__)
 # In-memory store for demo / MVP; replace with a database for production.
 _registrations: dict[str, ServerStatusResponse] = {}
 
+MANUFACTURER_BMC_USERS = {
+    "supermicro": "ADMIN",
+    "dell": "root",
+    "hpe": "Administrator",
+    "hp": "Administrator",
+    "lenovo": "USERID",
+    "gigabyte": "admin",
+    "asus": "admin",
+}
+
+
+def get_bmc_username(manufacturer: str) -> str:
+    """Return the default BMC username for a hardware manufacturer."""
+    return MANUFACTURER_BMC_USERS.get(manufacturer.strip().lower(), "ADMIN")
+
 
 async def register_server(req: RegisterServerRequest) -> RegisterServerResponse:
     """Execute the full server registration workflow.
@@ -48,7 +63,7 @@ async def register_server(req: RegisterServerRequest) -> RegisterServerResponse:
 
     try:
         # Step 1+2: Create device and BMC interface in Netbox
-        netbox = NetboxClient()
+        netbox = NetboxClient(tenant=req.tenant)
 
         netbox_id, device_created = netbox.create_device(
             name=device_name,
@@ -58,6 +73,7 @@ async def register_server(req: RegisterServerRequest) -> RegisterServerResponse:
             position=req.position,
             device_type=req.device_type,
             device_role=req.device_role,
+            tenant=req.tenant,
         )
         steps.netbox_device_created = True
         if not device_created:
@@ -68,12 +84,16 @@ async def register_server(req: RegisterServerRequest) -> RegisterServerResponse:
         if not iface_created:
             warnings.append("BMC interface already exists, skipping creation")
 
+        manufacturer = netbox.get_device_type_manufacturer(req.device_type)
+        bmc_username = get_bmc_username(manufacturer)
+
         # Step 3: Store BMC credentials in OpenBao
         openbao = OpenBaoClient()
         openbao.store_credentials(
             device_name=device_name,
+            username=bmc_username,
             password=req.bmc_password,
-            bmc_mac=formatted_mac,
+            location=req.location,
         )
         steps.secret_stored = True
 
@@ -98,7 +118,7 @@ async def register_server(req: RegisterServerRequest) -> RegisterServerResponse:
         metal3 = Metal3Client()
         metal3.create_bmc_secret(
             device_name=device_name,
-            username="ADMIN",
+            username=bmc_username,
             password=req.bmc_password,
         )
         metal3.create_baremetalhost(
@@ -168,13 +188,14 @@ async def import_server(item: ImportServerItem) -> ImportResultItem:
     steps = RegistrationSteps()
     warnings: list[str] = []
     bmc_ip = item.bmc_ip
+    manufacturer = ""
     formatted_mac = item.formatted_mac()
 
     try:
+        netbox = NetboxClient(tenant=item.tenant)
+
         # Step 1: Netbox — only if all required Netbox fields are present
         if item.has_netbox_fields():
-            netbox = NetboxClient()
-
             netbox_id, device_created = netbox.create_device(
                 name=item.device_name,
                 site=item.site,
@@ -183,6 +204,7 @@ async def import_server(item: ImportServerItem) -> ImportResultItem:
                 position=item.position,
                 device_type=item.device_type,
                 device_role=item.device_role,
+                tenant=item.tenant or "",
             )
             steps.netbox_device_created = True
             if not device_created:
@@ -208,12 +230,18 @@ async def import_server(item: ImportServerItem) -> ImportResultItem:
         else:
             warnings.append("Netbox fields incomplete, skipping Netbox steps")
 
+        if item.device_type:
+            manufacturer = netbox.get_device_type_manufacturer(item.device_type)
+
+        bmc_username = get_bmc_username(manufacturer)
+
         # Step 2: OpenBao — always
         openbao = OpenBaoClient()
         openbao.store_credentials(
             device_name=item.device_name,
+            username=bmc_username,
             password=item.bmc_password,
-            bmc_mac=formatted_mac,
+            location=item.location or "",
         )
         steps.secret_stored = True
 
@@ -234,7 +262,7 @@ async def import_server(item: ImportServerItem) -> ImportResultItem:
             metal3 = Metal3Client()
             metal3.create_bmc_secret(
                 device_name=item.device_name,
-                username="ADMIN",
+                username=bmc_username,
                 password=item.bmc_password,
             )
             metal3.create_baremetalhost(
@@ -264,3 +292,4 @@ async def import_server(item: ImportServerItem) -> ImportResultItem:
             error=str(e),
             bmc_ip=bmc_ip,
         )
+

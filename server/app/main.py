@@ -219,12 +219,13 @@ async def import_servers_ws(ws: WebSocket):
 
 @app.get("/api/v1/servers", response_model=list[ServerListItem])
 async def servers_list(
+    tenant: str | None = None,
     _claims: dict[str, Any] = Depends(validate_token),
 ):
     """List devices from Netbox."""
-    key = "devices"
+    key = f"devices:{tenant or settings.netbox_tenant}"
     if key not in _ref_cache:
-        _ref_cache[key] = _netbox().get_devices()
+        _ref_cache[key] = _netbox(tenant).get_devices()
     return _ref_cache[key]
 
 
@@ -244,41 +245,48 @@ async def server_status(
 # Reference data (proxied from Netbox, cached)
 # ---------------------------------------------------------------------------
 
-
-def _netbox() -> NetboxClient:
-    """Lazily-initialised Netbox client singleton."""
-    if "netbox_client" not in _ref_cache:
-        _ref_cache["netbox_client"] = NetboxClient()
-    return _ref_cache["netbox_client"]
-
+def _netbox(tenant: str | None = None) -> NetboxClient:
+    """Lazily-initialised Netbox client scoped to the requested or default tenant."""
+    effective_tenant = tenant or settings.netbox_tenant
+    cache_key = f"netbox_client:{effective_tenant}"
+    if cache_key not in _ref_cache:
+        _ref_cache[cache_key] = NetboxClient(tenant=effective_tenant)
+    return _ref_cache[cache_key]
+ 
 
 @app.get("/api/v1/reference/sites", response_model=list[SiteRef])
-async def ref_sites(_claims: dict[str, Any] = Depends(validate_token)):
+async def ref_sites(
+    tenant: str | None = None,
+    _claims: dict[str, Any] = Depends(validate_token),
+):
+    key = f"sites:{tenant or settings.netbox_tenant}"
     key = "sites"
     if key not in _ref_cache:
-        _ref_cache[key] = _netbox().get_sites()
+        _ref_cache[key] = _netbox(tenant).get_sites()
     return _ref_cache[key]
 
 
 @app.get("/api/v1/reference/locations", response_model=list[LocationRef])
 async def ref_locations(
     site: str,
+    tenant: str | None = None,
     _claims: dict[str, Any] = Depends(validate_token),
 ):
-    key = f"locations:{site}"
+    key = f"locations:{tenant or settings.netbox_tenant}:{site}"
     if key not in _ref_cache:
-        _ref_cache[key] = _netbox().get_locations(site)
+        _ref_cache[key] = _netbox(tenant).get_locations(site)
     return _ref_cache[key]
 
 
 @app.get("/api/v1/reference/racks", response_model=list[RackRef])
 async def ref_racks(
     location: str,
+    tenant: str | None = None,
     _claims: dict[str, Any] = Depends(validate_token),
 ):
-    key = f"racks:{location}"
+    key = f"racks:{tenant or settings.netbox_tenant}:{location}"
     if key not in _ref_cache:
-        _ref_cache[key] = _netbox().get_racks(location)
+        _ref_cache[key] = _netbox(tenant).get_racks(location)
     return _ref_cache[key]
 
 
@@ -299,10 +307,13 @@ async def ref_device_roles(_claims: dict[str, Any] = Depends(validate_token)):
 
 
 @app.get("/api/v1/reference/prefixes", response_model=list[PrefixRef])
-async def ref_prefixes(_claims: dict[str, Any] = Depends(validate_token)):
-    key = "prefixes"
+async def ref_prefixes(
+    tenant: str | None = None,
+    _claims: dict[str, Any] = Depends(validate_token),
+):
+    key = f"prefixes:{tenant or settings.netbox_tenant}"
     if key not in _ref_cache:
-        _ref_cache[key] = _netbox().get_prefixes()
+        _ref_cache[key] = _netbox(tenant).get_prefixes()
     return _ref_cache[key]
 
 

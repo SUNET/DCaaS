@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from app.models import ImportServerItem, RegisterServerRequest
+from app.models import ImportServerItem, RegisterServerRequest, ServerListItem
 
 
 class TestRegisterServerRequest:
@@ -18,8 +18,10 @@ class TestRegisterServerRequest:
             device_type="supermicro-1u",
             device_role="k8s-worker",
             bmc_prefix="10.16.28.0/24",
+            tenant="tenant-a"
         )
         assert req.bmc_mac == "3CECEFA19CE8"
+        assert req.tenant == "tenant-a"
 
     def test_valid_mac_with_colons(self):
         req = RegisterServerRequest(
@@ -176,8 +178,10 @@ class TestImportServerItem:
             position=44,
             device_type="supermicro-1u",
             device_role="physical-server",
+            tenant="tenant-a",
         )
         assert item.has_netbox_fields()
+        assert item.tenant == "tenant-a"
 
     def test_has_netbox_fields_partial(self):
         item = ImportServerItem(
@@ -197,3 +201,14 @@ class TestImportServerItem:
             bmc_password="secret",
         )
         assert item.formatted_mac() == "3c:ec:ef:a1:9c:e8"
+
+
+class TestServerListItem:
+    def test_tenant_default_and_explicit(self):
+        item_default = ServerListItem(name="srv1", status="staged", site="dcoa", rack="RA07")
+        assert item_default.tenant == ""
+
+        item_with_tenant = ServerListItem(
+            name="srv1", status="staged", site="dcoa", rack="RA07", tenant="tenant-a"
+        )
+        assert item_with_tenant.tenant == "tenant-a"

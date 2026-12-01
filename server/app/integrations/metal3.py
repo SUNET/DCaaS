@@ -18,6 +18,10 @@ class Metal3Client:
     """Client for creating BareMetalHost resources and BMC secrets in Kubernetes."""
 
     def __init__(self) -> None:
+        self.enabled = settings.use_metal3_crd
+        if not self.enabled:
+            return
+
         try:
             k8s_config.load_incluster_config()
         except k8s_config.ConfigException:
@@ -47,6 +51,10 @@ class Metal3Client:
         self, device_name: str, username: str, password: str
     ) -> None:
         """Create a Kubernetes Secret with BMC credentials for Metal3."""
+        if not self.enabled:
+            logger.warning("Metal3 disabled (use_metal3_crd=False), skipping secret for %s", device_name)
+            return
+
         secret_name = self._bmc_secret_name(device_name)
 
         if self.secret_exists(device_name):
@@ -93,6 +101,10 @@ class Metal3Client:
         bmc_ip: str,
     ) -> None:
         """Create a BareMetalHost custom resource."""
+        if not self.enabled:
+            logger.warning("Metal3 disabled (use_metal3_crd=False), skipping BareMetalHost for %s", device_name)
+            return
+
         if self.baremetalhost_exists(device_name):
             logger.info("BareMetalHost %s already exists, skipping", device_name)
             return

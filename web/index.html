@@ -129,6 +129,12 @@
 
           <div class="form-grid">
             <div class="form-group">
+              <label>Tenant</label>
+              <div id="tenant-chips" class="chip-row">
+                <span class="chip-empty">Loading tenants…</span>
+              </div>
+            </div>
+            <div class="form-group">
               <label>Datacenter</label>
               <div id="site-chips" class="chip-row">
                 <span class="chip-empty">Loading datacenters…</span>
@@ -184,12 +190,6 @@
               <label for="prefix-select">BMC Prefix</label>
               <select id="prefix-select">
                 <option value="">Select BMC prefix...</option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label for="tenant-select">Tenant</label>
-              <select id="tenant-select">
-                <option value="">Select tenant...</option>
               </select>
             </div>
           </div>
@@ -283,6 +283,7 @@
           </div>
 
           <div class="filter-bar">
+            <select id="filter-tenant"><option value="">All tenants</option></select>
             <select id="filter-site"><option value="">All datacenters</option></select>
             <select id="filter-location"><option value="">All locations</option></select>
             <select id="filter-device-type"><option value="">All types</option></select>

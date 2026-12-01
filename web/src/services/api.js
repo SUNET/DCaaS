@@ -21,7 +21,10 @@ async function request(method, path, body) {
   }
   if (!resp.ok) {
     const detail = await resp.json().catch(() => ({}));
-    throw new Error(detail.detail?.message || detail.detail || resp.statusText);
+    const msg = Array.isArray(detail.detail)
+      ? detail.detail.map((e) => `${e.loc?.slice(1).join(".")}: ${e.msg}`).join("; ")
+      : detail.detail?.message || detail.detail || resp.statusText;
+    throw new Error(msg);
   }
   return resp.json();
 }
@@ -37,8 +40,9 @@ export function importServers(servers) {
 }
 
 // Server list / status
-export function listServers() {
-  return request("GET", "/servers");
+export function listServers(tenant = "") {
+  const q = tenant ? `?tenant=${encodeURIComponent(tenant)}` : "";
+  return request("GET", `/servers${q}`);
 }
 
 export function getServerStatus(id) {
@@ -46,16 +50,19 @@ export function getServerStatus(id) {
 }
 
 // Reference data
-export function getSites() {
-  return request("GET", "/reference/sites");
+export function getSites(tenant = "") {
+  const q = tenant ? `?tenant=${encodeURIComponent(tenant)}` : "";
+  return request("GET", `/reference/sites${q}`);
 }
 
-export function getLocations(site) {
-  return request("GET", `/reference/locations?site=${encodeURIComponent(site)}`);
+export function getLocations(site, tenant = "") {
+  const t = tenant ? `&tenant=${encodeURIComponent(tenant)}` : "";
+  return request("GET", `/reference/locations?site=${encodeURIComponent(site)}${t}`);
 }
 
-export function getRacks(location) {
-  return request("GET", `/reference/racks?location=${encodeURIComponent(location)}`);
+export function getRacks(location, tenant = "") {
+  const t = tenant ? `&tenant=${encodeURIComponent(tenant)}` : "";
+  return request("GET", `/reference/racks?location=${encodeURIComponent(location)}${t}`);
 }
 
 export function getDeviceTypes() {
@@ -66,8 +73,9 @@ export function getDeviceRoles() {
   return request("GET", "/reference/device-roles");
 }
 
-export function getPrefixes() {
-  return request("GET", "/reference/prefixes");
+export function getPrefixes(tenant = "") {
+  const q = tenant ? `?tenant=${encodeURIComponent(tenant)}` : "";
+  return request("GET", `/reference/prefixes${q}`);
 }
 
 export function getTenants() {

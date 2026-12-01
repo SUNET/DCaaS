@@ -127,6 +127,7 @@ class TestServerList:
                 "position": 45,
                 "device_type": "Supermicro 1U",
                 "device_role": "k8s-worker",
+                "tenant": "tenant-a",
                 "created": "2026-02-23T12:00:00Z",
             }
         ]
@@ -140,6 +141,61 @@ class TestServerList:
         assert len(data) == 1
         assert data[0]["name"] == "dcoa-ra07u45"
         assert data[0]["status"] == "staged"
+        assert data[0]["tenant"] == "tenant-a"
+
+    @patch("app.main._netbox")
+    def test_list_filtered_by_tenant(self, mock_netbox, client):
+        mock_netbox.return_value.get_devices.return_value = []
+        from app.main import _ref_cache
+        _ref_cache.pop("devices:tenant-a", None)
+
+        resp = client.get("/api/v1/servers?tenant=tenant-a")
+        assert resp.status_code == 200
+        mock_netbox.assert_called_with("tenant-a")
+        mock_netbox.return_value.get_devices.assert_called_once()
+
+
+class TestReferenceTenantScoping:
+    @patch("app.main._netbox")
+    def test_reference_endpoints_pass_tenant(self, mock_netbox, client):
+        from app.main import _ref_cache
+        for prefix in ("sites", "locations", "racks", "prefixes"):
+            for k in [k for k in _ref_cache if k.startswith(prefix)]:
+                _ref_cache.pop(k, None)
+
+        mock_netbox.return_value.get_sites.return_value = [{"slug": "dcoa", "name": "DCOA"}]
+        mock_netbox.return_value.get_locations.return_value = [{"slug": "rb06", "name": "RB06"}]
+        mock_netbox.return_value.get_racks.return_value = [{"id": 1, "name": "RA07"}]
+        mock_netbox.return_value.get_prefixes.return_value = [{"prefix": "10.16.28.0/24", "description": "BMC"}]
+
+        assert client.get("/api/v1/reference/sites?tenant=tenant-a").status_code == 200
+        mock_netbox.assert_called_with("tenant-a")
+
+        assert client.get("/api/v1/reference/locations?site=dcoa&tenant=tenant-a").status_code == 200
+        mock_netbox.return_value.get_locations.assert_called_with("dcoa")
+
+        assert client.get("/api/v1/reference/racks?location=rb06&tenant=tenant-a").status_code == 200
+        mock_netbox.return_value.get_racks.assert_called_with("rb06")
+
+        assert client.get("/api/v1/reference/prefixes?tenant=tenant-a").status_code == 200
+        mock_netbox.return_value.get_prefixes.assert_called_once()
+
+    @patch("app.integrations.netbox.pynetbox.api")
+    def test_get_tenants_filters_by_sunetcloud_group(self, mock_pynetbox):
+        from types import SimpleNamespace
+        from app.integrations.netbox import NetboxClient
+
+        mock_api = mock_pynetbox.return_value
+        mock_api.tenancy.tenants.filter.return_value = [
+            SimpleNamespace(slug="tenant-a", name="Tenant A"),
+        ]
+
+        nb = NetboxClient()
+        tenants = nb.get_tenants()
+
+        mock_api.tenancy.tenants.filter.assert_called_once_with(group="sunetcloud")
+        assert tenants == [{"slug": "tenant-a", "name": "Tenant A"}]
+
 
 
 class TestImport:

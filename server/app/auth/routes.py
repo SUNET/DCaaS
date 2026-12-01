@@ -143,6 +143,9 @@ async def callback(request: Request, code: str, state: str):
 @router.get("/auth/userinfo")
 async def userinfo(request: Request):
     """Return decoded claims from the session cookie."""
+    if not settings.oidc_issuer:
+        return {"sub": "dev-user", "name": "Dev User", "email": "", "groups": []}
+
     cookie = request.cookies.get(SESSION_COOKIE)
     if not cookie:
         return Response(status_code=401)

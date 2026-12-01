@@ -64,6 +64,10 @@ class KeaClient:
         Pushes to both ironic-conductor nodes for immediate availability.
         The shared PostgreSQL backend ensures eventual consistency regardless.
         """
+        if not self.servers:
+            logger.warning("No Kea servers configured, skipping DHCP reservation for %s", mac_address)
+            return
+
         reservation = {
             "reservation": {
                 "subnet-id": self.subnet_id,

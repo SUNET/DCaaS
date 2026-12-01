@@ -24,11 +24,14 @@ class Settings(BaseSettings):
     # Netbox
     netbox_url: str = ""
     netbox_token: str = ""
+    netbox_tenant: str = ""
+    netbox_tenant_group: str = "sunetcloud"
 
     # OpenBao / Vault
     openbao_url: str = ""
     openbao_role_id: str = ""
     openbao_secret_id: str = ""
+    openbao_token: str = ""
     openbao_mount_point: str = "secret"
 
     # Kea DHCP - ironic-conductor node IPs running Kea Control Agent

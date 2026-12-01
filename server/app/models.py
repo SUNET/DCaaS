@@ -27,7 +27,7 @@ class RegisterServerRequest(BaseModel):
     device_type: str = Field(..., description="Netbox device type slug")
     device_role: str = Field(..., description="Netbox device role slug")
     bmc_prefix: str = Field(..., description="BMC subnet prefix (e.g. 10.16.28.0/24)")
-    tenant: str = Field("", description="Netbox tenant slug for IP address allocation")
+    tenant: str = Field("", description="Netbox tenant slug for device and IP allocation")
 
     @field_validator("bmc_mac")
     @classmethod
@@ -88,6 +88,7 @@ class ServerListItem(BaseModel):
     position: int | None = None
     device_type: str = ""
     device_role: str = ""
+    tenant: str = ""
     created: str | None = None
 
 
